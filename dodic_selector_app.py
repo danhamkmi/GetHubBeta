@@ -15,57 +15,8 @@ st.set_page_config(
 # Custom CSS
 st.markdown("""
     <style>
-    /* Increase base font size */
-    html, body, [class*="css"] {
-        font-size: 18px !important;
-    }
-
-    /* Increase font size for all text elements */
-    .stMarkdown, .stText, p, span, div {
-        font-size: 18px !important;
-    }
-
-    /* Increase font size for labels */
-    label, .stSelectbox label, .stTextInput label, .stNumberInput label {
-        font-size: 18px !important;
-    }
-
-    /* Increase font size for inputs */
-    input, select, textarea {
-        font-size: 18px !important;
-    }
-
-    /* Increase font size for buttons */
-    .stButton button {
-        font-size: 18px !important;
-        padding: 0.5rem 1rem !important;
-    }
-
-    /* Increase font size for metrics */
-    [data-testid="stMetricValue"] {
-        font-size: 28px !important;
-    }
-    [data-testid="stMetricLabel"] {
-        font-size: 18px !important;
-    }
-
-    /* Increase font size for dataframes and tables */
-    .stDataFrame, .stDataFrame td, .stDataFrame th {
-        font-size: 16px !important;
-    }
-
-    /* Increase font size for tabs */
-    .stTabs [data-baseweb="tab"] {
-        font-size: 18px !important;
-    }
-
-    /* Increase font size for expander */
-    .streamlit-expanderHeader {
-        font-size: 18px !important;
-    }
-
     .main-header {
-        font-size: 3rem;
+        font-size: 2.5rem;
         color: #1f77b4;
         text-align: center;
         margin-bottom: 1rem;
