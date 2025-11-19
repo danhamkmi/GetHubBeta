@@ -91,7 +91,7 @@ def load_data(file_source):
         return None
 
 # Header
-st.markdown('<h1 class="main-header">🎯 DODIC Selector & Requirements Calculator</h1>', unsafe_allow_html=True)
+st.markdown('<h1 class="main-header">🎯 Ammo Packager Tool</h1>', unsafe_allow_html=True)
 
 # File Upload Section
 st.markdown("---")
@@ -1065,7 +1065,7 @@ else:
     # Welcome screen when no data is loaded
     st.markdown("""
     <div style='text-align: center; padding: 3rem; background-color: #f5f5f5; border-radius: 10px; margin-top: 2rem;'>
-        <h2>👋 Welcome to DODIC Selector & Requirements Calculator</h2>
+        <h2>👋 Welcome to Ammo Packager Tool</h2>
         <p style='font-size: 1.2rem; color: #666; margin-top: 1rem;'>
             Select ammunition DODICs, specify quantities, and calculate requirements
         </p>
@@ -1090,7 +1090,7 @@ else:
 st.markdown("---")
 st.markdown(
     "<div style='text-align: center; color: #666; padding: 20px;'>"
-    "DODIC Selector & Requirements Calculator | Built with Streamlit"
+    "Ammo Packager Tool | Built with Streamlit"
     "</div>",
     unsafe_allow_html=True
 )
