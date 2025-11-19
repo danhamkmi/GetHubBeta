@@ -1059,53 +1059,53 @@ DETAILED REQUIREMENTS:
                     avg_utilization.columns = ['Transportation Category', 'Avg Pallet Utilization (%)', 'Avg Weight Utilization (%)', 'Total Trips']
                     avg_utilization['Avg Pallet Utilization (%)'] = avg_utilization['Avg Pallet Utilization (%)'].apply(lambda x: f"{x:.1f}%")
                     avg_utilization['Avg Weight Utilization (%)'] = avg_utilization['Avg Weight Utilization (%)'].apply(lambda x: f"{x:.1f}%")
-                    
+
                     st.dataframe(avg_utilization, use_container_width=True, hide_index=True)
-                
+
+                    # Export optimization results
+                    st.markdown("---")
+                    st.markdown("### 💾 Export Results")
+
+                    col1, col2 = st.columns(2)
+
+                    with col1:
+                        # CSV export
+                        csv = df_allocations.to_csv(index=False)
+                        st.download_button(
+                            "📥 Download Allocation Plan (CSV)",
+                            csv,
+                            f"transportation_allocation_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                            "text/csv",
+                            use_container_width=True
+                        )
+
+                    with col2:
+                        # Excel export
+                        output = io.BytesIO()
+                        with pd.ExcelWriter(output, engine='openpyxl') as writer:
+                            df_allocations.to_excel(writer, sheet_name='Allocation Plan', index=False)
+                            if results['unallocated']:
+                                pd.DataFrame(results['unallocated']).to_excel(writer, sheet_name='Unallocated', index=False)
+                        output.seek(0)
+
+                        st.download_button(
+                            "📥 Download Allocation Plan (Excel)",
+                            output,
+                            f"transportation_allocation_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx",
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            use_container_width=True
+                        )
+
                 # Unallocated items warning
                 if results['unallocated']:
                     st.markdown("---")
                     st.warning("⚠️ Some requirements could not be fully allocated!")
-                    
+
                     df_unallocated = pd.DataFrame(results['unallocated'])
                     df_unallocated['Unallocated Weight (lbs)'] = df_unallocated['Unallocated Weight (lbs)'].apply(lambda x: f"{x:,}")
                     st.dataframe(df_unallocated, use_container_width=True, hide_index=True)
-                    
+
                     st.info("💡 Consider adding more transportation assets or adjusting capacity limits in the 'Add Items' tab.")
-                
-                # Export optimization results
-                st.markdown("---")
-                st.markdown("### 💾 Export Results")
-                
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    # CSV export
-                    csv = df_allocations.to_csv(index=False)
-                    st.download_button(
-                        "📥 Download Allocation Plan (CSV)",
-                        csv,
-                        f"transportation_allocation_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                        "text/csv",
-                        use_container_width=True
-                    )
-                
-                with col2:
-                    # Excel export
-                    output = io.BytesIO()
-                    with pd.ExcelWriter(output, engine='openpyxl') as writer:
-                        df_allocations.to_excel(writer, sheet_name='Allocation Plan', index=False)
-                        if results['unallocated']:
-                            pd.DataFrame(results['unallocated']).to_excel(writer, sheet_name='Unallocated', index=False)
-                    output.seek(0)
-                    
-                    st.download_button(
-                        "📥 Download Allocation Plan (Excel)",
-                        output,
-                        f"transportation_allocation_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx",
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        use_container_width=True
-                    )
             
             else:
                 st.info("💡 Click 'Run Optimization' to generate transportation allocation plan")
