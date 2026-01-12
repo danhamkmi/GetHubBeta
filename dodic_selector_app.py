@@ -5,6 +5,7 @@ import plotly.graph_objects as go
 from datetime import datetime
 import io
 import math
+from optimization_engine import OptimizationEngine
 
 st.set_page_config(
     page_title="DODIC Selector", 
@@ -33,6 +34,7 @@ st.markdown("""
         background-color: #e7f3ff;
         padding: 1rem;
         border-radius: 8px;
+        
         margin: 0.5rem 0;
         border: 1px solid #1f77b4;
     }
@@ -60,31 +62,33 @@ if 'selected_items' not in st.session_state:
     st.session_state.selected_items = []
 if 'df_data' not in st.session_state:
     st.session_state.df_data = None
+if 'optimization_engine' not in st.session_state:
+    st.session_state.optimization_engine = OptimizationEngine()
 
 # Load the Excel file
-@st.cache_data
+@st.cache_data(show_spinner=False)
 def load_data(file_source):
     try:
         excel_file = pd.ExcelFile(file_source)
-        
+
         # Load data from different sheets
         df_packaging = pd.read_excel(excel_file, sheet_name='Packaging Digest')
         df_round = pd.read_excel(excel_file, sheet_name='Round Data')
         df_price = pd.read_excel(excel_file, sheet_name='Price')
-        
+
         # Merge data to get complete info
         df_merged = df_packaging.merge(
-            df_round[['DODIC', 'Nomenclature', 'Category', 'Subcategory']], 
-            on='DODIC', 
+            df_round[['DODIC', 'Nomenclature', 'Category', 'Subcategory']],
+            on='DODIC',
             how='left'
         )
-        
+
         # Merge with price data
         df_merged = df_merged.merge(df_price, on='DODIC', how='left')
-        
+
         # Remove duplicates, keeping first occurrence
         df_merged = df_merged.drop_duplicates(subset=['DODIC', 'NSN'], keep='first')
-        
+
         return df_merged
     except Exception as e:
         st.error(f"Error loading data: {str(e)}")
@@ -683,8 +687,13 @@ DETAILED REQUIREMENTS:
                     'Weight (lbs)': [
                         50000, 10000, 10000, 27000, 15000, 27000, 12000, 2500, 3500, 5100,
                         22000, 80000, 33000, 14400, 14400, 32000, 11500, 10000, 10000, 2500, 2500
-                    ]
+                    ],
+                    'Number of Assets Available': [0] * 21  # Default to 0 (unlimited)
                 })
+
+            # Add Number of Assets Available column if it doesn't exist (for existing session states)
+            if 'Number of Assets Available' not in st.session_state.transport_data.columns:
+                st.session_state.transport_data['Number of Assets Available'] = 0
             
             # Check if reset was requested
             if 'reset_transport' not in st.session_state:
@@ -724,7 +733,8 @@ DETAILED REQUIREMENTS:
                         'Weight (lbs)': [
                             50000, 10000, 10000, 27000, 15000, 27000, 12000, 2500, 3500, 5100,
                             22000, 80000, 33000, 14400, 14400, 32000, 11500, 10000, 10000, 2500, 2500
-                        ]
+                        ],
+                        'Number of Assets Available': [0] * 21
                     })
                     st.session_state.reset_transport = True
                     st.rerun()
@@ -761,6 +771,14 @@ DETAILED REQUIREMENTS:
                         min_value=0,
                         max_value=1000000,
                         step=100,
+                        required=False
+                    ),
+                    'Number of Assets Available': st.column_config.NumberColumn(
+                        'Number of Assets Available',
+                        help='Number of this asset type available for allocation (0 = unlimited)',
+                        min_value=0,
+                        default=0,
+                        format='%d',
                         required=False
                     )
                 },
@@ -799,115 +817,96 @@ DETAILED REQUIREMENTS:
             
             # Optimization settings
             st.markdown("### ⚙️ Optimization Settings")
-            
+
             col1, col2 = st.columns(2)
             with col1:
-                optimization_goal = st.selectbox(
-                    "Optimization Goal",
-                    ["Minimize Total Trips", "Maximize Asset Utilization", "Balance Both"],
-                    help="Choose the primary optimization objective"
+                optimization_strategy = st.selectbox(
+                    "Optimization Strategy",
+                    ["Hybrid (Balanced)", "Minimize Cost", "Minimize Trips", "Maximize Utilization"],
+                    help="Choose the optimization strategy:\n- Hybrid: Balance cost, trips, and utilization\n- Minimize Cost: Prioritize lowest-cost assets\n- Minimize Trips: Use largest capacity assets\n- Maximize Utilization: Best-fit allocation"
                 )
-            
+
+                # Map strategy name to engine parameter
+                strategy_map = {
+                    "Hybrid (Balanced)": "hybrid",
+                    "Minimize Cost": "cost",
+                    "Minimize Trips": "trips",
+                    "Maximize Utilization": "utilization"
+                }
+                strategy = strategy_map[optimization_strategy]
+
             with col2:
-                include_categories = st.multiselect(
-                    "Include Transportation Categories",
-                    st.session_state.transport_data['Transportation Category'].unique().tolist(),
-                    default=st.session_state.transport_data['Transportation Category'].unique().tolist(),
-                    help="Select which transportation categories to include in optimization"
-                )
-            
-            # Filter transport data based on selected categories
-            filtered_transport = st.session_state.transport_data[
-                st.session_state.transport_data['Transportation Category'].isin(include_categories)
-            ]
+                min_utilization = st.slider(
+                    "Minimum Utilization Threshold (%)",
+                    min_value=0,
+                    max_value=100,
+                    value=50,
+                    step=5,
+                    help="Minimum acceptable utilization percentage (0 = no minimum)"
+                ) / 100.0
             
             # Run optimization and reset buttons
             col1, col2, col3 = st.columns([1, 1, 3])
             with col1:
                 if st.button("🎯 Run Optimization", type="primary", use_container_width=True):
                     with st.spinner("Optimizing transportation allocation..."):
-                        # Optimization algorithm
-                        results = {
-                            'allocations': [],
-                            'total_trips': 0,
-                            'unallocated': []
-                        }
+                        try:
+                            # Prepare compatibility group rollup with proper column names
+                            compat_rollup = compat_summary.rename(columns={
+                                'Compatibility Group': 'Compatibility_Group',
+                                'Group Pallets': 'Group_Pallets',
+                                'Group Weight': 'Group_Weight_lbs'
+                            })
 
-                        # Group requirements by compatibility group
-                        for idx, compat_req in compat_summary.iterrows():
-                            compat_group = compat_req['Compatibility Group']
-                            required_pallets = float(compat_req['Group Pallets'])
-                            required_weight = float(compat_req['Group Weight'])
-
-                            if required_pallets == 0 and required_weight == 0:
-                                continue
-
-                            # Find suitable transportation options
-                            remaining_pallets = required_pallets
-                            remaining_weight = required_weight
-
-                            # Sort transport options by capacity (descending)
-                            transport_sorted = filtered_transport.sort_values(
-                                by='Maximum Number of Pallets',
-                                ascending=False,
-                                na_position='last'
+                            # Run optimization using the OptimizationEngine
+                            allocations, stats = st.session_state.optimization_engine.optimize_transport_allocation(
+                                compatibility_rollup=compat_rollup,
+                                transport_data=st.session_state.transport_data,
+                                strategy=strategy,
+                                min_utilization_threshold=min_utilization
                             )
 
-                            for t_idx, transport in transport_sorted.iterrows():
-                                if remaining_pallets <= 0 and remaining_weight <= 0:
-                                    break
+                            # Convert allocations to the format expected by the display code
+                            results = {
+                                'allocations': [],
+                                'total_trips': stats.get('total_trips', 0),
+                                'unallocated': [],
+                                'stats': stats,
+                                'raw_allocations': allocations
+                            }
 
-                                transport_type = transport['Transportation Type']
-                                max_pallets = transport.get('Maximum Number of Pallets', 0)
-                                max_weight = transport.get('Weight (lbs)', 0)
-
-                                # Handle None values
-                                if pd.isna(max_pallets):
-                                    max_pallets = 0
-                                if pd.isna(max_weight):
-                                    max_weight = 0
-
-                                if max_pallets == 0 and max_weight == 0:
-                                    continue
-
-                                # Calculate trips needed
-                                trips_by_pallets = math.ceil(remaining_pallets / max_pallets) if max_pallets > 0 else float('inf')
-                                trips_by_weight = math.ceil(remaining_weight / max_weight) if max_weight > 0 else float('inf')
-                                trips_needed = min(trips_by_pallets, trips_by_weight)
-
-                                if trips_needed > 0 and trips_needed != float('inf'):
-                                    # Calculate actual allocation
-                                    pallets_allocated = min(remaining_pallets, trips_needed * max_pallets)
-                                    weight_allocated = min(remaining_weight, trips_needed * max_weight)
-
-                                    results['allocations'].append({
-                                        'Compatibility Group': compat_group,
-                                        'Transportation Type': transport_type,
-                                        'Transportation Category': transport.get('Transportation Category', ''),
-                                        'Trips': int(trips_needed),
-                                        'Pallets Allocated': round(pallets_allocated, 2),
-                                        'Weight Allocated (lbs)': int(round(weight_allocated, 0)),
-                                        'Max Pallets per Trip': max_pallets,
-                                        'Max Weight per Trip (lbs)': int(max_weight),
-                                        'Utilization (Pallets)': round((pallets_allocated / (trips_needed * max_pallets)) * 100, 1) if max_pallets > 0 else 0,
-                                        'Utilization (Weight)': round((weight_allocated / (trips_needed * max_weight)) * 100, 1) if max_weight > 0 else 0
-                                    })
-
-                                    remaining_pallets -= pallets_allocated
-                                    remaining_weight -= weight_allocated
-                                    results['total_trips'] += int(trips_needed)
-
-                            # Track unallocated if any
-                            if remaining_pallets > 0.01 or remaining_weight > 0:
-                                results['unallocated'].append({
-                                    'Compatibility Group': compat_group,
-                                    'Unallocated Pallets': round(remaining_pallets, 2),
-                                    'Unallocated Weight (lbs)': int(round(remaining_weight, 0))
+                            # Transform allocations to display format
+                            for alloc in allocations:
+                                results['allocations'].append({
+                                    'Compatibility Group': alloc.compatibility_group,
+                                    'Transportation Type': alloc.transport_type,
+                                    'Transportation Category': alloc.transport_category,
+                                    'Trips': alloc.trips,
+                                    'Trips Needed': alloc.trips_needed,
+                                    'Number of Assets Used': alloc.num_assets_used,
+                                    'Number of Assets Available': alloc.num_assets_available,
+                                    'Required Movement(s)': math.ceil(alloc.trips_needed / alloc.num_assets_available) if alloc.num_assets_available > 0 else 1,
+                                    'Pallets Allocated': round(alloc.pallets_allocated, 2),
+                                    'Weight Allocated (lbs)': int(round(alloc.weight_allocated_lbs, 0)),
+                                    'Max Pallets per Trip': alloc.max_pallets_per_trip,
+                                    'Max Weight per Trip (lbs)': int(alloc.max_weight_per_trip_lbs),
+                                    'Utilization (Pallets)': round(alloc.pallet_utilization_pct, 1),
+                                    'Utilization (Weight)': round(alloc.weight_utilization_pct, 1)
                                 })
 
-                        st.session_state.optimization_results = results
-                        st.success("✅ Optimization complete!")
-                        st.rerun()
+                            # Check for warnings (unallocated items)
+                            if hasattr(st.session_state.optimization_engine, 'warnings') and st.session_state.optimization_engine.warnings:
+                                for warning in st.session_state.optimization_engine.warnings:
+                                    st.warning(f"⚠️ {warning}")
+
+                            st.session_state.optimization_results = results
+                            st.success("✅ Optimization complete!")
+                            st.rerun()
+
+                        except Exception as e:
+                            st.error(f"❌ Optimization failed: {str(e)}")
+                            import traceback
+                            st.error(f"Details: {traceback.format_exc()}")
 
             with col2:
                 if st.button("🔄 Reset Optimization", type="secondary", use_container_width=True):
@@ -943,23 +942,26 @@ DETAILED REQUIREMENTS:
                 
                 # Allocation table
                 st.markdown("### 🚛 Transportation Allocation Plan")
-                
+
                 if results['allocations']:
                     df_allocations = pd.DataFrame(results['allocations'])
-                    
-                    # Format for display
-                    display_df = df_allocations[[
+
+                    # Format for display - include new columns
+                    display_columns = [
                         'Compatibility Group', 'Transportation Category', 'Transportation Type',
-                        'Trips', 'Pallets Allocated', 'Weight Allocated (lbs)',
+                        'Trips', 'Trips Needed', 'Number of Assets Used', 'Number of Assets Available',
+                        'Required Movement(s)', 'Pallets Allocated', 'Weight Allocated (lbs)',
                         'Utilization (Pallets)', 'Utilization (Weight)'
-                    ]].copy()
-                    
+                    ]
+
+                    display_df = df_allocations[display_columns].copy()
+
                     # Apply formatting
                     display_df['Pallets Allocated'] = display_df['Pallets Allocated'].apply(lambda x: f"{x:.2f}")
                     display_df['Weight Allocated (lbs)'] = display_df['Weight Allocated (lbs)'].apply(lambda x: f"{x:,}")
                     display_df['Utilization (Pallets)'] = display_df['Utilization (Pallets)'].apply(lambda x: f"{x:.1f}%")
                     display_df['Utilization (Weight)'] = display_df['Utilization (Weight)'].apply(lambda x: f"{x:.1f}%")
-                    
+
                     st.dataframe(display_df, use_container_width=True, hide_index=True, height=400)
                     
                     # Charts
